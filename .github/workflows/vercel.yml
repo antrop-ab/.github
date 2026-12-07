@@ -15,7 +15,8 @@
 #   spelar ingen roll vem som pushar.
 # - main blir produktion. preview-* och variant-* blir förhandsvisningar med fast länk.
 # - Med organisationsvariabeln VERCEL_DOMAIN (t.ex. antrop.app, med Vercels namnservrar)
-#   får main adressen <repo>.antrop.app och en gren <repo>-<gren>.antrop.app.
+#   får main adressen <repo>.antrop.app och en gren <repo>--<gren>.antrop.app (dubbelt bindestreck,
+#   som aldrig finns i ett namn, så en gren kan inte ta över ett annat repos adress).
 #   Repovariabeln SITE_NAME byter <repo> mot ett eget namn.
 # - Resultatet postas som commit-statusen "Vercel" med länken (npm run ship läser den).
 #
@@ -100,7 +101,7 @@ jobs:
           b=$(printf '%s' "$BRANCH" | tr 'A-Z' 'a-z' | sed -E 's/^(preview|variant)-//; s/[^a-z0-9]+/-/g; s/^-+|-+$//g')
           [ ${#b} -gt 16 ] && { b="${b:0:9}"; b="${b%-}-$(printf '%s' "$BRANCH" | sha256sum | cut -c1-6)"; }
           if [ -n "$DOMAIN" ]; then
-            if [ "$PROD" = "true" ]; then alias="$NAME.$DOMAIN"; else alias="$NAME-$b.$DOMAIN"; fi
+            if [ "$PROD" = "true" ]; then alias="$NAME.$DOMAIN"; else alias="$NAME--$b.$DOMAIN"; fi
           elif [ "$PROD" != "true" ]; then
             alias="$NAME-git-$b-$TEAM_SLUG.vercel.app"
           fi
