@@ -34,7 +34,13 @@ Länken syns som statusen "Vercel" på commiten (och `npm run ship` skriver ut d
 
 - Hemlighet `VERCEL_TOKEN`: en token skapad som Roine på Vercel (Account Settings → Tokens).
 - Variabel `VERCEL_SCOPE`: Roines Vercel-team (id eller slug).
-- Variabel `VERCEL_DOMAIN`: `antrop.app`. Adresserna blir `<repo>.antrop.app` och `<repo>-preview-<gren>.antrop.app`.
+- Variabel `VERCEL_DOMAIN`: `antrop.app`.
+
+### Adressen
+
+- `main` blir `<namn>.antrop.app` och en gren `preview-x` blir `<namn>-preview-x.antrop.app` (förhandslänkar kräver Vercel-inloggning).
+- `<namn>` är repots namn utan `-prototyp` på slutet. Ett kortare namn som kunden ser sätts med repovariabeln `SITE_NAME`: `gh variable set SITE_NAME -b helsingborg -R antrop-ab/<repo>`, och syns vid nästa publicering.
+- Hela adressen får vara högst 64 tecken, och ett namn som redan används av ett annat repo stoppas.
 
 ### Eget Vercel i stället
 

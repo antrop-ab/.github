@@ -18,13 +18,15 @@
 #   får main adressen <repo>.antrop.app och en gren <repo>-preview-<gren>.antrop.app. Ett repo
 #   vars namn innehåller "-preview-" publiceras inte till produktion, så en gren kan inte ta
 #   över ett annat repos adress. (Vercel godtar inte dubbelt bindestreck i adresser.)
-#   Repovariabeln SITE_NAME byter <repo> mot ett eget namn.
+#   "-prototyp" i slutet av repots namn tas bort ur adressen. Repovariabeln SITE_NAME ger ett
+#   eget, kortare namn som kunden ser (gh variable set SITE_NAME -b helsingborg). Vercel-projektet
+#   heter alltid som repot.
 # - Resultatet postas som commit-statusen "Vercel" med länken (npm run ship läser den).
 #
 # Variabler (Settings → Secrets and variables → Actions → Variables), organisation eller repo:
 #   VERCEL_SCOPE   Vercel-teamets id eller slug (tomt = tokenens personliga konto)
 #   VERCEL_DOMAIN  egen domän för adresserna (valfri)
-#   SITE_NAME      eget namn i stället för repots (valfri, per repo)
+#   SITE_NAME      namnet i adressen, i stället för repots (valfri, per repo)
 name: vercel
 
 on:
@@ -52,7 +54,8 @@ jobs:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       SCOPE: ${{ vars.VERCEL_SCOPE }}
       DOMAIN: ${{ vars.VERCEL_DOMAIN }}
-      NAME_IN: ${{ vars.SITE_NAME || github.event.repository.name }}
+      REPO_NAME: ${{ github.event.repository.name }}
+      SITE_NAME: ${{ vars.SITE_NAME }}
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ github.sha }}
       BRANCH: ${{ github.ref_name }}
@@ -76,12 +79,15 @@ jobs:
 
       - name: Projekt
         run: |
-          # Namnet blir en del av adressen: små bokstäver, siffror och bindestreck.
-          name=$(printf '%s' "$NAME_IN" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-52)
-          echo "NAME=$name" >> "$GITHUB_ENV"
+          slug() { printf '%s' "$1" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-52 | sed -E 's/-+$//'; }
+          # Vercel-projektet heter alltid som repot, så att ett nytt adressnamn inte ger ett nytt projekt.
+          project=$(slug "$REPO_NAME")
+          # Adressen: SITE_NAME om den finns, annars repots namn utan "-prototyp" på slutet.
+          if [ -n "$SITE_NAME" ]; then name=$(slug "$SITE_NAME"); else name=$(slug "$REPO_NAME" | sed -E 's/-(prototyp|prototype|proto)$//'); fi
+          echo "PROJECT=$project" >> "$GITHUB_ENV"; echo "NAME=$name" >> "$GITHUB_ENV"
           scope=(); [ -n "$SCOPE" ] && scope=(--scope "$SCOPE")
           # link skapar projektet första gången och känner då av ramverket (Next.js med flera).
-          $VERCEL link --yes --project "$name" --token "$VERCEL_TOKEN" "${scope[@]}"
+          $VERCEL link --yes --project "$project" --token "$VERCEL_TOKEN" "${scope[@]}"
           # Ett projekt utan ramverk serverar inte Next.js-bygget (404 överallt): sätt det.
           pid=$(jq -r '.projectId' .vercel/project.json); team=$(jq -r '.orgId' .vercel/project.json)
           fw=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v9/projects/$pid?teamId=$team" | jq -r '.framework // empty')
@@ -120,7 +126,7 @@ jobs:
               alias="$n-preview-$b.$DOMAIN"
             fi
           elif [ "$PROD" != "true" ]; then
-            alias="$NAME-git-$b-$TEAM_SLUG.vercel.app"
+            alias="$PROJECT-git-$b-$TEAM_SLUG.vercel.app"
           fi
           if [ -n "$alias" ]; then
             flags+=(--env "VERCEL_BRANCH_URL=$alias" --build-env "VERCEL_BRANCH_URL=$alias")
@@ -142,6 +148,12 @@ jobs:
             id=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v13/deployments/$host?teamId=$team" | jq -r '.id')
             api() { curl -s -w '\n%{http_code}' -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" "$@"; }
             setalias() { res=$(api -X POST "https://api.vercel.com/v2/deployments/$id/aliases?teamId=$team" -d "{\"alias\":\"$ALIAS\"}"); code=$(printf '%s' "$res" | tail -1); echo "$res" | head -n -1; }
+            # Adressen får inte redan tillhöra ett annat projekt (två repon med samma namn eller SITE_NAME).
+            pid=$(jq -r '.projectId' .vercel/project.json)
+            owner=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v4/aliases/$ALIAS?teamId=$team" | jq -r '.projectId // empty' || true)
+            if [ -n "$owner" ] && [ "$owner" != "$pid" ]; then
+              echo "::error::Adressen $ALIAS används redan av ett annat projekt. Välj ett annat namn med repovariabeln SITE_NAME."; exit 1
+            fi
             setalias
             if [ "$code" != "200" ] && [ -n "$DOMAIN" ]; then
               # Första gången: lägg till domänen i teamet och ett wildcard-certifikat för *.domänen
