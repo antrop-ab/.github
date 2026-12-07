@@ -136,7 +136,13 @@ jobs:
         run: |
           scope=(); [ -n "$SCOPE" ] && scope=(--scope "$SCOPE")
           if [ -n "$ALIAS" ]; then
-            $VERCEL alias set "$URL" "$ALIAS" --token "$VERCEL_TOKEN" "${scope[@]}"
+            # Via API: CLI:ns alias set godtar inte underadresser till en domän som inte är tillagd i teamet.
+            team=$(jq -r '.orgId' .vercel/project.json); host="${URL#https://}"
+            id=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v13/deployments/$host?teamId=$team" | jq -r '.id')
+            res=$(curl -s -w '\n%{http_code}' -X POST -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
+              "https://api.vercel.com/v2/deployments/$id/aliases?teamId=$team" -d "{\"alias\":\"$ALIAS\"}")
+            code=$(printf '%s' "$res" | tail -1); echo "$res" | head -n -1
+            [ "$code" = "200" ] || { echo "::error::Kunde inte sätta adressen $ALIAS (HTTP $code)"; exit 1; }
             link="https://$ALIAS"
           else
             # Produktion utan egen domän: Vercels kortaste adress för projektet.
