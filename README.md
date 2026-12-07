@@ -42,6 +42,19 @@ Länken syns som statusen "Vercel" på commiten (och `npm run ship` skriver ut d
 - `<namn>` är repots namn utan `-prototyp` på slutet. Ett kortare namn som kunden ser sätts med repovariabeln `SITE_NAME`: `gh variable set SITE_NAME -b helsingborg -R antrop-ab/<repo>`, och syns vid nästa publicering.
 - Hela adressen får vara högst 64 tecken, och ett namn som redan används av ett annat repo stoppas.
 
+## Miljövariabler (databas, nycklar)
+
+Ingen behöver logga in i Vercel för att ge prototypen en databasadress eller en nyckel. Lägg den som
+hemlighet i repot med prefixet `ENV_`, så skickar workflowet med den vid varje publicering:
+
+```bash
+gh secret set ENV_DATABASE_URL -R antrop-ab/<repo>          # klistra in värdet när gh frågar
+gh secret set PREVIEW_ENV_DATABASE_URL -R antrop-ab/<repo>  # går före på förhandslänkar (dev-databas)
+```
+
+`ENV_DATABASE_URL` blir `DATABASE_URL` i både bygget och på servern. Det gäller från nästa
+publicering. AI via Vercel AI Gateway behöver ingen nyckel på Vercel.
+
 ## Lösenordsskydd
 
 En prototyp kan få ett enkelt lösenord som kunden skriver in en gång (sedan kommer webbläsaren

@@ -31,6 +31,8 @@
 #   SITE_TITLE     rubriken på inloggningssidan (valfri, annars namnet i adressen)
 # Hemligheter: VERCEL_TOKEN (organisationen), SITE_PASSWORD (valfri, per repo: lösenordsskydd,
 #   minst 12 tecken, gärna fyra ord). Ta bort hemligheten för att ta bort skyddet.
+#   ENV_<NAMN> blir miljövariabeln <NAMN> på Vercel (PREVIEW_ENV_<NAMN> går före på förhandslänkar),
+#   så att ingen behöver logga in i Vercel för att lägga in en databasadress eller nyckel.
 name: vercel
 
 on:
@@ -136,10 +138,24 @@ jobs:
 
       - name: Publicera
         id: deploy
+        env:
+          # Miljövariabler utan Vercel-inloggning: repots hemligheter ENV_<NAMN> blir <NAMN> på Vercel,
+          # och PREVIEW_ENV_<NAMN> går före på förhandslänkar (till exempel en dev-databas).
+          SECRETS_JSON: ${{ toJSON(secrets) }}
         run: |
           rm -rf .git
           scope=(); [ -n "$SCOPE" ] && scope=(--scope "$SCOPE")
           flags=(--yes --token "$VERCEL_TOKEN" "${scope[@]}" --meta "githubCommitSha=$SHA" --meta "githubCommitRef=$BRANCH")
+          envs=$(printf '%s' "$SECRETS_JSON" | jq -c --arg prod "$PROD" '
+            to_entries
+            | (map(select(.key | test("^ENV_[A-Z_][A-Z0-9_]*$"))) | map({key: (.key | ltrimstr("ENV_")), value})) as $all
+            | (if $prod == "true" then [] else map(select(.key | test("^PREVIEW_ENV_[A-Z_][A-Z0-9_]*$"))) | map({key: (.key | ltrimstr("PREVIEW_ENV_")), value}) end) as $pre
+            | ($all + $pre) | from_entries | to_entries')
+          unset SECRETS_JSON
+          n=0
+          while IFS= read -r -d '' k && IFS= read -r -d '' v; do
+            flags+=(--env "$k=$v" --build-env "$k=$v"); n=$((n+1)); echo "Miljövariabel: $k"
+          done < <(printf '%s' "$envs" | jq -j '.[] | .key, "\u0000", .value, "\u0000"')
           [ "$PROD" = "true" ] && flags+=(--prod)
           # Grenens del av adressen, max 63 tecken totalt, lång gren förkortas med en hash.
           b=$(printf '%s' "$BRANCH" | tr 'A-Z' 'a-z' | sed -E 's/^(preview|variant)-//; s/[^a-z0-9]+/-/g; s/^-+|-+$//g')
