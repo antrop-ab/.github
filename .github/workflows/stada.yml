@@ -1,0 +1,78 @@
+# Städar efter en gren när den raderas (till exempel när den mergas): tar bort grenens
+# förhandsbyggen på Vercel och, om repot har en Neon-databas, grenens Neon-branch.
+# Gamla byggen och databasgrenar kostar lagring, och Neons gratisplan har 10 grenar per projekt.
+#
+# Anropas från varje repo med en liten fil (prototypmallen har den, se README.md):
+#
+#   on:
+#     delete:
+#   jobs:
+#     stada:
+#       uses: antrop-ab/.github/.github/workflows/stada.yml@main
+#       secrets: inherit
+#
+# Vercel: byggen vars metadata githubCommitRef är den raderade grenen (vercel.yml sätter den),
+#   bara förhandsbyggen, aldrig produktion.
+# Neon: bara om repovariabeln NEON_PROJECT_ID och hemligheten NEON_API_KEY finns. Tar bort
+#   Neon-branchen preview/<gren> (samma namn som portfolio-projektet använder). Andra Neon-grenar,
+#   standardgrenen och skyddade grenar rörs aldrig.
+name: stada
+
+on:
+  workflow_call:
+    secrets:
+      VERCEL_TOKEN:
+        required: false
+      NEON_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  stada:
+    name: Städa
+    if: github.event_name == 'delete' && github.event.ref_type == 'branch' && github.event.ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+      SCOPE: ${{ vars.VERCEL_SCOPE }}
+      REPO_NAME: ${{ github.event.repository.name }}
+      BRANCH: ${{ github.event.ref }}
+    steps:
+      - name: Vercel
+        run: |
+          [ -n "$VERCEL_TOKEN" ] || { echo "Ingen VERCEL_TOKEN, hoppar över Vercel."; exit 0; }
+          api() { curl -sS --fail-with-body -H "Authorization: Bearer $VERCEL_TOKEN" "$@"; }
+          case "$SCOPE" in "") team="";; team_*) team="teamId=$SCOPE";; *) team="slug=$SCOPE";; esac
+          # Samma projektnamn som vercel.yml.
+          project=$(printf '%s' "$REPO_NAME" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-52 | sed -E 's/-+$//')
+          pid=$(api "https://api.vercel.com/v9/projects/$project?$team" | jq -r '.id // empty') || true
+          [ -n "$pid" ] || { echo "Inget Vercel-projekt $project."; exit 0; }
+          ids=""; until=""
+          for page in 1 2 3 4 5 6 7 8 9 10; do
+            res=$(api "https://api.vercel.com/v7/deployments?projectId=$pid&target=preview&limit=100${until:+&until=$until}&$team")
+            ids="$ids $(printf '%s' "$res" | jq -r --arg b "$BRANCH" '.deployments[] | select(.meta.githubCommitRef == $b and .target != "production") | .uid')"
+            until=$(printf '%s' "$res" | jq -r '.pagination.next // empty')
+            [ -n "$until" ] || break
+          done
+          n=0
+          for id in $ids; do
+            api -X DELETE "https://api.vercel.com/v13/deployments/$id?$team" >/dev/null && n=$((n+1))
+          done
+          echo "Tog bort $n förhandsbyggen av grenen $BRANCH i $project." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Neon
+        run: |
+          [ -n "$NEON_PROJECT_ID" ] && [ -n "$NEON_API_KEY" ] || { echo "Ingen Neon-databas kopplad (NEON_PROJECT_ID/NEON_API_KEY), hoppar över."; exit 0; }
+          api() { curl -sS --fail-with-body -H "Authorization: Bearer $NEON_API_KEY" "$@"; }
+          name="preview/$BRANCH"
+          b=$(api "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches" \
+            | jq -c --arg n "$name" '[.branches[] | select(.name == $n and (.default | not) and (.protected | not))][0] // empty')
+          [ -n "$b" ] || { echo "Ingen Neon-branch $name."; exit 0; }
+          id=$(printf '%s' "$b" | jq -r .id)
+          api -X DELETE "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches/$id" >/dev/null
+          echo "Tog bort Neon-branchen $name." | tee -a "$GITHUB_STEP_SUMMARY"

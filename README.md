@@ -42,6 +42,30 @@ Länken syns som statusen "Vercel" på commiten (och `npm run ship` skriver ut d
 - `<namn>` är repots namn utan `-prototyp` på slutet. Ett kortare namn som kunden ser sätts med repovariabeln `SITE_NAME`: `gh variable set SITE_NAME -b helsingborg -R antrop-ab/<repo>`, och syns vid nästa publicering.
 - Hela adressen får vara högst 64 tecken, och ett namn som redan används av ett annat repo stoppas.
 
-### Eget Vercel i stället
+## Städa efter en gren
+
+`.github/workflows/stada.yml` körs när en gren raderas (till exempel automatiskt när en pull request
+mergas) och tar bort grenens förhandsbyggen på Vercel. Har repot en Neon-databas (repovariabeln
+`NEON_PROJECT_ID` och hemligheten `NEON_API_KEY`) tar den också bort Neon-branchen `preview/<gren>`.
+Produktion, Neons standardgren och skyddade grenar rörs aldrig.
+
+Lägg den här filen som `.github/workflows/stada.yml` i repot (prototypmallen har den redan):
+
+```yaml
+name: stada
+on:
+  delete:
+permissions:
+  contents: read
+jobs:
+  stada:
+    uses: antrop-ab/.github/.github/workflows/stada.yml@main
+    secrets: inherit
+```
+
+Slå också på *Automatically delete head branches* (Settings → General), så raderas grenen när den
+mergas: `gh api -X PATCH repos/antrop-ab/<repo> -F delete_branch_on_merge=true`.
+
+## Eget Vercel i stället
 
 Lägg en egen `VERCEL_TOKEN` (och vid behov `VERCEL_SCOPE`) i repot. Den går före organisationens.
