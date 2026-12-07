@@ -79,9 +79,16 @@ jobs:
           name=$(printf '%s' "$NAME_IN" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-52)
           echo "NAME=$name" >> "$GITHUB_ENV"
           scope=(); [ -n "$SCOPE" ] && scope=(--scope "$SCOPE")
-          # Skapa projektet om det inte finns (svarar med fel om det redan finns, det gör inget).
-          $VERCEL project add "$name" --token "$VERCEL_TOKEN" "${scope[@]}" >/dev/null 2>&1 || true
+          # link skapar projektet första gången och känner då av ramverket (Next.js med flera).
           $VERCEL link --yes --project "$name" --token "$VERCEL_TOKEN" "${scope[@]}"
+          # Ett projekt utan ramverk serverar inte Next.js-bygget (404 överallt): sätt det.
+          pid=$(jq -r '.projectId' .vercel/project.json); team=$(jq -r '.orgId' .vercel/project.json)
+          fw=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v9/projects/$pid?teamId=$team" | jq -r '.framework // empty')
+          if [ -z "$fw" ] && [ -f package.json ] && jq -e '(.dependencies // {}) + (.devDependencies // {}) | has("next")' package.json >/dev/null; then
+            curl -sf -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
+              "https://api.vercel.com/v9/projects/$pid?teamId=$team" -d '{"framework":"nextjs"}' >/dev/null
+            echo "Ramverket satt till Next.js"
+          fi
           # Teamets slug, för Vercels egen fasta grenlänk när ingen egen domän finns.
           if [ -n "$SCOPE" ]; then
             slug=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v2/teams/$SCOPE" | jq -r '.slug // empty')
