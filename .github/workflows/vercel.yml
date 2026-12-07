@@ -25,8 +25,8 @@
 #   Saknas VERCEL_TOKEN postas ingen status, så att npm run ship kan publicera från datorn i stället.
 #
 # Variabler (Settings → Secrets and variables → Actions → Variables), organisation eller repo:
-#   VERCEL_SCOPE   Vercel-teamets id eller slug (tomt = tokenens personliga konto)
-#   VERCEL_DOMAIN  egen domän för adresserna (valfri)
+#   VERCEL_SCOPE   Vercel-teamets id eller slug (tomt eller - = tokenens personliga konto)
+#   VERCEL_DOMAIN  egen domän för adresserna (valfri, - = Vercels egna adresser)
 #   SITE_NAME      namnet i adressen, i stället för repots (valfri, per repo)
 #   SITE_TITLE     rubriken på inloggningssidan (valfri, annars namnet i adressen)
 # Hemligheter: VERCEL_TOKEN (organisationen), SITE_PASSWORD (valfri, per repo: lösenordsskydd,
@@ -60,8 +60,8 @@ jobs:
     timeout-minutes: 30
     env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      SCOPE: ${{ vars.VERCEL_SCOPE }}
-      DOMAIN: ${{ vars.VERCEL_DOMAIN }}
+      SCOPE: ${{ vars.VERCEL_SCOPE != '-' && vars.VERCEL_SCOPE || '' }}
+      DOMAIN: ${{ vars.VERCEL_DOMAIN != '-' && vars.VERCEL_DOMAIN || '' }}
       REPO_NAME: ${{ github.event.repository.name }}
       SITE_NAME: ${{ vars.SITE_NAME }}
       SITE_TITLE: ${{ vars.SITE_TITLE }}

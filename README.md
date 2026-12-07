@@ -108,4 +108,13 @@ mergas: `gh api -X PATCH repos/antrop-ab/<repo> -F delete_branch_on_merge=true`.
 
 ## Eget Vercel i stället
 
-Lägg en egen `VERCEL_TOKEN` (och vid behov `VERCEL_SCOPE`) i repot. Den går före organisationens.
+Allt ovan fungerar också mot ett eget Vercel-konto. Lägg tre saker i repot (de går före organisationens):
+
+```bash
+gh secret set VERCEL_TOKEN -R antrop-ab/<repo>                 # token från ditt Vercel-konto
+gh variable set VERCEL_SCOPE -b <ditt-team> -R antrop-ab/<repo>   # eller -b - för ditt personliga konto
+gh variable set VERCEL_DOMAIN -b - -R antrop-ab/<repo>          # - = Vercels egna adresser, eller din egen domän
+```
+
+Med `-` som domän blir adressen `<repo>.vercel.app` och förhandslänkar `<repo>-git-<gren>-<team>.vercel.app`.
+Lösenord, `ENV_`-hemligheter och städning fungerar likadant.
