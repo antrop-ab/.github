@@ -42,6 +42,33 @@ Länken syns som statusen "Vercel" på commiten (och `npm run ship` skriver ut d
 - `<namn>` är repots namn utan `-prototyp` på slutet. Ett kortare namn som kunden ser sätts med repovariabeln `SITE_NAME`: `gh variable set SITE_NAME -b helsingborg -R antrop-ab/<repo>`, och syns vid nästa publicering.
 - Hela adressen får vara högst 64 tecken, och ett namn som redan används av ett annat repo stoppas.
 
+## Lösenordsskydd
+
+En prototyp kan få ett enkelt lösenord som kunden skriver in en gång (sedan kommer webbläsaren
+ihåg det i 30 dagar). Det fungerar i alla repon som publiceras med `vercel.yml`, inte bara de som
+skapats från prototypmallen, och repot behöver inga egna filer: skyddet läggs in vid publiceringen.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/antrop-ab/.github/main/scripts/losenord.mjs | node --input-type=module - antrop-ab/<repo>
+```
+
+Kommandot skapar ett lösenord av fyra ord och ett tal (till exempel `mask-katt-lock-melon-83`),
+sparar det som repots hemlighet `SITE_PASSWORD` och skriver ut det. Det gäller från nästa
+publicering. Ett eget lösenord går också: `gh secret set SITE_PASSWORD -R antrop-ab/<repo>`, minst 12
+tecken. Lägg till `--av` för att ta bort skyddet.
+
+Så fungerar det (`gate/`):
+
+- Workflowet lägger in `gate/losenord.js` som `proxy.js` (Next.js 16), `middleware.js` (äldre
+  Next.js) eller Vercels Routing Middleware (andra ramverk). Hela sajten bakom, också bilder, filer
+  och API:er. Har repot redan en egen proxy eller middleware stoppas publiceringen hellre än att gå
+  ut utan skydd: ta då bort hemligheten, eller bygg in inloggningen i den egna filen.
+- Filen innehåller bara en PBKDF2-hash av lösenordet, aldrig lösenordet. Kakan är HttpOnly och
+  Secure och slutar gälla när lösenordet byts. Varje fel gissning tar en sekund.
+- Stora och små bokstäver, mellanslag och bindestreck spelar ingen roll när man skriver in det.
+- Rubriken på inloggningssidan är adressnamnet, eller repovariabeln `SITE_TITLE`.
+- Förhandslänkar kräver dessutom inloggning på Vercel, som tidigare.
+
 ## Städa efter en gren
 
 `.github/workflows/stada.yml` körs när en gren raderas (till exempel automatiskt när en pull request
