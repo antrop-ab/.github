@@ -1,0 +1,144 @@
+# Publicerar ett repo i antrop-ab till det gemensamma Vercel-kontot (Roines).
+# Anropas från varje repo med en liten fil (se README.md i det här repot):
+#
+#   jobs:
+#     publicera:
+#       uses: antrop-ab/.github/.github/workflows/vercel.yml@main
+#       secrets: inherit
+#
+# Så fungerar det (samma lösning som portfolio-projektets deploy.yml):
+# - En enda token, VERCEL_TOKEN (organisationshemlighet). Ett repo med en egen VERCEL_TOKEN
+#   går före, och publicerar då till det kontot i stället.
+# - Vercel-projektet heter som repot och skapas automatiskt första gången.
+# - Bygget startas från en kopia UTAN .git. Annars läser Vercel commitens författare och
+#   stoppar bygget när hen inte har en plats på kontot. Nu ser Vercel bara tokenen, så det
+#   spelar ingen roll vem som pushar.
+# - main blir produktion. preview-* och variant-* blir förhandsvisningar med fast länk.
+# - Med organisationsvariabeln VERCEL_DOMAIN (t.ex. antrop.app, med Vercels namnservrar)
+#   får main adressen <repo>.antrop.app och en gren <repo>-<gren>.antrop.app.
+#   Repovariabeln SITE_NAME byter <repo> mot ett eget namn.
+# - Resultatet postas som commit-statusen "Vercel" med länken (npm run ship läser den).
+#
+# Variabler (Settings → Secrets and variables → Actions → Variables), organisation eller repo:
+#   VERCEL_SCOPE   Vercel-teamets id eller slug (tomt = tokenens personliga konto)
+#   VERCEL_DOMAIN  egen domän för adresserna (valfri)
+#   SITE_NAME      eget namn i stället för repots (valfri, per repo)
+name: vercel
+
+on:
+  workflow_call:
+    secrets:
+      VERCEL_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+  statuses: write
+
+concurrency:
+  group: vercel-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  deploy:
+    name: Vercel
+    # Bara main, preview-* och variant-*: varje bygge kostar.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/preview-') || startsWith(github.ref, 'refs/heads/variant-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      SCOPE: ${{ vars.VERCEL_SCOPE }}
+      DOMAIN: ${{ vars.VERCEL_DOMAIN }}
+      NAME_IN: ${{ vars.SITE_NAME || github.event.repository.name }}
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.sha }}
+      BRANCH: ${{ github.ref_name }}
+      PROD: ${{ github.ref == 'refs/heads/main' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      VERCEL: npx --yes vercel@64.2.0
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Status pending
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context=Vercel \
+            -f description="Publicerar" -f target_url="$RUN_URL" >/dev/null
+
+      - name: Token
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::VERCEL_TOKEN saknas. Lägg in den som hemlighet i organisationen antrop-ab (eller i repot) och glöm inte 'secrets: inherit' i anropet."
+            exit 1
+          fi
+
+      - name: Projekt
+        run: |
+          # Namnet blir en del av adressen: små bokstäver, siffror och bindestreck.
+          name=$(printf '%s' "$NAME_IN" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-52)
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          scope=(); [ -n "$SCOPE" ] && scope=(--scope "$SCOPE")
+          # Skapa projektet om det inte finns (svarar med fel om det redan finns, det gör inget).
+          $VERCEL project add "$name" --token "$VERCEL_TOKEN" "${scope[@]}" >/dev/null 2>&1 || true
+          $VERCEL link --yes --project "$name" --token "$VERCEL_TOKEN" "${scope[@]}"
+          # Teamets slug, för Vercels egen fasta grenlänk när ingen egen domän finns.
+          if [ -n "$SCOPE" ]; then
+            slug=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v2/teams/$SCOPE" | jq -r '.slug // empty')
+          else
+            slug=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v2/user" | jq -r '.user.username // empty')
+          fi
+          echo "TEAM_SLUG=${slug:-$SCOPE}" >> "$GITHUB_ENV"
+
+      - name: Publicera
+        id: deploy
+        run: |
+          rm -rf .git
+          scope=(); [ -n "$SCOPE" ] && scope=(--scope "$SCOPE")
+          flags=(--yes --token "$VERCEL_TOKEN" "${scope[@]}" --meta "githubCommitSha=$SHA" --meta "githubCommitRef=$BRANCH")
+          [ "$PROD" = "true" ] && flags+=(--prod)
+          # Grenens del av adressen, max 63 tecken totalt, lång gren förkortas med en hash.
+          b=$(printf '%s' "$BRANCH" | tr 'A-Z' 'a-z' | sed -E 's/^(preview|variant)-//; s/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+          [ ${#b} -gt 16 ] && { b="${b:0:9}"; b="${b%-}-$(printf '%s' "$BRANCH" | sha256sum | cut -c1-6)"; }
+          if [ -n "$DOMAIN" ]; then
+            if [ "$PROD" = "true" ]; then alias="$NAME.$DOMAIN"; else alias="$NAME-$b.$DOMAIN"; fi
+          elif [ "$PROD" != "true" ]; then
+            alias="$NAME-git-$b-$TEAM_SLUG.vercel.app"
+          fi
+          if [ -n "$alias" ]; then
+            flags+=(--env "VERCEL_BRANCH_URL=$alias" --build-env "VERCEL_BRANCH_URL=$alias")
+          fi
+          echo "alias=$alias" >> "$GITHUB_OUTPUT"
+          url=$($VERCEL deploy "${flags[@]}")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Adress
+        id: link
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          ALIAS: ${{ steps.deploy.outputs.alias }}
+        run: |
+          scope=(); [ -n "$SCOPE" ] && scope=(--scope "$SCOPE")
+          if [ -n "$ALIAS" ]; then
+            $VERCEL alias set "$URL" "$ALIAS" --token "$VERCEL_TOKEN" "${scope[@]}"
+            link="https://$ALIAS"
+          else
+            # Produktion utan egen domän: Vercels kortaste adress för projektet.
+            link=$($VERCEL inspect "$URL" --token "$VERCEL_TOKEN" "${scope[@]}" 2>&1 | grep -oE 'https://[^ ]+\.vercel\.app' | grep -v "^$URL$" | awk '{ print length, $0 }' | sort -n | head -1 | cut -d' ' -f2)
+            link=${link:-$URL}
+          fi
+          echo "url=$link" >> "$GITHUB_OUTPUT"
+          echo "### ${{ env.PROD == 'true' && 'Live' || 'Förhandsvisning' }}: $link" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Status
+        if: always()
+        env:
+          OK: ${{ steps.deploy.outcome == 'success' && steps.link.outcome == 'success' }}
+          URL: ${{ steps.link.outputs.url }}
+        run: |
+          if [ "$OK" = "true" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context=Vercel \
+              -f description="Klar" -f target_url="$URL" >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=failure -f context=Vercel \
+              -f description="Publiceringen misslyckades" -f target_url="$RUN_URL" >/dev/null
+          fi
