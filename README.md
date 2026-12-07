@@ -38,10 +38,10 @@ Länken syns som statusen "Vercel" på commiten (och `npm run ship` skriver ut d
 
 ### Adressen
 
-- `main` blir `<namn>.antrop.app` och en gren `preview-x` blir `<namn>-preview-x.antrop.app`. Förhandslänkar kräver än så länge inloggning på Vercel, också på `antrop.app` (testat 7 december: Vercels skydd släpper bara fram projektets huvudadress).
+- `main` blir `<namn>.antrop.app` och en gren `preview-x` blir `<namn>-preview-x.antrop.app`. Förhandslänkar följer samma regler som huvudlänken: öppna för den som har länken, eller bakom samma lösenord. Ingen behöver ett Vercel-konto.
 - `<namn>` är repots namn utan `-prototyp` på slutet. Ett kortare namn som kunden ser sätts med repovariabeln `SITE_NAME`: `gh variable set SITE_NAME -b helsingborg -R antrop-ab/<repo>`, och syns vid nästa publicering.
 - Hela adressen får vara högst 64 tecken, och ett namn som redan används av ett annat repo stoppas.
-- Huvudadressen läggs in som Vercel-projektets domän, så att den är öppen för kunden (Vercels inloggning gäller bara förhandslänkar). Byter du `SITE_NAME` ligger den gamla adressen kvar och visar samma sida, tills någon tar bort den i Vercel. Publiceringen blir röd om huvudadressen ändå skickar besökare till Vercels inloggning.
+- Huvudadressen läggs in som Vercel-projektets domän, så att den alltid hör till projektet. Med egen domän stänger workflowet av Vercels inloggning på projektet (Erik, 7 december), så skyddet är vårt lösenord, också på `*.vercel.app`. Byter du `SITE_NAME` ligger den gamla adressen kvar och visar samma sida, tills någon tar bort den i Vercel. Publiceringen blir röd om adressen ändå skickar besökare till Vercels inloggning, eller saknar inloggningssidan fast repot har lösenord.
 
 ## Miljövariabler (databas, nycklar)
 
@@ -81,7 +81,7 @@ Så fungerar det (`gate/`):
   Secure och slutar gälla när lösenordet byts. Varje fel gissning tar en sekund.
 - Stora och små bokstäver, mellanslag och bindestreck spelar ingen roll när man skriver in det.
 - Rubriken på inloggningssidan är adressnamnet, eller repovariabeln `SITE_TITLE`.
-- Förhandslänkar ligger bakom Vercels inloggning, och dessutom bakom samma lösenord.
+- Samma lösenord skyddar förhandslänkarna och Vercels egna `*.vercel.app`-adresser, eftersom det ligger i själva bygget.
 
 ## Städa efter en gren
 

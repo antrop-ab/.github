@@ -115,14 +115,15 @@ jobs:
           fi
           echo "TEAM_SLUG=${slug:-$SCOPE}" >> "$GITHUB_ENV"
           # Med egen domän (antrop.app) gäller samma regler för förhandslänkar som för huvudlänken:
-          # öppna, eller bakom SITE_PASSWORD. Bara Vercels egna *.vercel.app-adresser kräver
-          # Vercel-inloggning, så att den som inte är med i Vercel-teamet kan öppna förhandslänken.
+          # öppna för den som har länken, eller bakom SITE_PASSWORD (lösenordet ligger i själva
+          # bygget och skyddar varje adress). Vercels egen inloggning stängs därför av (Erik,
+          # 2026-12-07): kollegor och kunder ska kunna öppna förhandslänkar utan Vercel-konto.
+          # "all_except_custom_domains" räcker inte, den släpper bara fram produktionsdomänen.
           if [ -n "$DOMAIN" ]; then
-            curl -sf -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
-              "https://api.vercel.com/v9/projects/$pid?teamId=$team" \
-              -d '{"ssoProtection":{"deploymentType":"all_except_custom_domains"}}' >/dev/null \
-              && echo "Förhandslänkar på $DOMAIN: samma skydd som huvudlänken" \
-              || echo "::warning::Kunde inte ändra Vercels skydd för förhandslänkar (kräver de fortfarande Vercel-inloggning?)"
+            sso=$(curl -sf -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
+              "https://api.vercel.com/v9/projects/$pid?teamId=$team" -d '{"ssoProtection":null}' | jq -c '.ssoProtection' || echo fel)
+            if [ "$sso" = "null" ]; then echo "Vercels inloggning avstängd: förhandslänkar skyddas som huvudlänken"
+            else echo "::warning::Kunde inte stänga av Vercels inloggning (svar: $sso). Förhandslänkar kan kräva Vercel-konto."; fi
           fi
 
       # Lösenordsskydd: med hemligheten SITE_PASSWORD läggs gate/losenord.js in i det som publiceras
@@ -250,10 +251,11 @@ jobs:
           echo "url=$link" >> "$GITHUB_OUTPUT"
           echo "### ${{ env.PROD == 'true' && 'Live' || 'Förhandsvisning' }}: $link" >> "$GITHUB_STEP_SUMMARY"
 
-      # Utan lösenord ska produktionsadressen vara publik, inte skickas vidare till Vercels inloggning.
+      # Utan lösenord ska adressen vara publik, inte skickas vidare till Vercels inloggning.
+      # Förhandslänkar kontrolleras när de ligger på egen domän.
       - name: Kontrollera att sidan är publik
         id: publiccheck
-        if: env.HAS_PASSWORD != 'true' && env.PROD == 'true' && steps.link.outcome == 'success'
+        if: env.HAS_PASSWORD != 'true' && (env.PROD == 'true' || env.DOMAIN != '') && steps.link.outcome == 'success'
         env:
           URL: ${{ steps.link.outputs.url }}
         run: |
@@ -261,7 +263,7 @@ jobs:
             loc=$(curl -s -o /dev/null -w '%{redirect_url}' "$URL" || true)
             case "$loc" in *vercel.com/sso-api*|*vercel.com/login*) sleep 10 ;; *) echo "Sidan är publik: $URL"; exit 0 ;; esac
           done
-          echo "::error::$URL skickar besökare till Vercels inloggning. Kunden kommer inte in."
+          echo "::error::$URL skickar besökare till Vercels inloggning. Den som saknar Vercel-konto kommer inte in."
           exit 1
 
       # Med lösenord ska adressen svara med inloggningssidan. Annars blir körningen röd, så att en
@@ -276,12 +278,6 @@ jobs:
           for i in 1 2 3 4 5 6; do
             code=$(curl -s -o body.html -w '%{http_code}' "$URL" || true)
             if [ "$code" = "401" ] && grep -q '/_antrop/logga-in' body.html; then echo "Lösenordsskyddet är på: $URL"; exit 0; fi
-            # Förhandslänkar på egen domän ligger hos Vercel fortfarande bakom Vercels inloggning
-            # (Standard Protection släpper bara fram produktionsdomäner). Det är också skyddat.
-            if [ "$PROD" != "true" ] && [ "$code" = "302" ]; then
-              loc=$(curl -s -o /dev/null -w '%{redirect_url}' "$URL" || true)
-              case "$loc" in *vercel.com/sso-api*|*vercel.com/login*) echo "Förhandslänken ligger bakom Vercels inloggning: $URL"; exit 0 ;; esac
-            fi
             sleep 10
           done
           echo "::error::$URL svarar $code utan inloggningssidan, fast repot har SITE_PASSWORD. Sidan kan vara oskyddad: kolla loggen ovan."
