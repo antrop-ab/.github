@@ -38,7 +38,7 @@ Länken syns som statusen "Vercel" på commiten (och `npm run ship` skriver ut d
 
 ### Adressen
 
-- `main` blir `<namn>.antrop.app` och en gren `preview-x` blir `<namn>-preview-x.antrop.app` (förhandslänkar kräver Vercel-inloggning).
+- `main` blir `<namn>.antrop.app` och en gren `preview-x` blir `<namn>-preview-x.antrop.app`. Förhandslänkar följer samma regler som huvudlänken: öppna, eller bakom samma lösenord. Bara Vercels egna `*.vercel.app`-adresser kräver Vercel-inloggning.
 - `<namn>` är repots namn utan `-prototyp` på slutet. Ett kortare namn som kunden ser sätts med repovariabeln `SITE_NAME`: `gh variable set SITE_NAME -b helsingborg -R antrop-ab/<repo>`, och syns vid nästa publicering.
 - Hela adressen får vara högst 64 tecken, och ett namn som redan används av ett annat repo stoppas.
 
@@ -80,7 +80,7 @@ Så fungerar det (`gate/`):
   Secure och slutar gälla när lösenordet byts. Varje fel gissning tar en sekund.
 - Stora och små bokstäver, mellanslag och bindestreck spelar ingen roll när man skriver in det.
 - Rubriken på inloggningssidan är adressnamnet, eller repovariabeln `SITE_TITLE`.
-- Förhandslänkar kräver dessutom inloggning på Vercel, som tidigare.
+- Samma lösenord skyddar förhandslänkarna på `antrop.app`, och workflowet kontrollerar dem också.
 
 ## Städa efter en gren
 

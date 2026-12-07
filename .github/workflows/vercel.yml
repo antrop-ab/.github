@@ -114,6 +114,16 @@ jobs:
             slug=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v2/user" | jq -r '.user.username // empty')
           fi
           echo "TEAM_SLUG=${slug:-$SCOPE}" >> "$GITHUB_ENV"
+          # Med egen domän (antrop.app) gäller samma regler för förhandslänkar som för huvudlänken:
+          # öppna, eller bakom SITE_PASSWORD. Bara Vercels egna *.vercel.app-adresser kräver
+          # Vercel-inloggning, så att den som inte är med i Vercel-teamet kan öppna förhandslänken.
+          if [ -n "$DOMAIN" ]; then
+            curl -sf -X PATCH -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" \
+              "https://api.vercel.com/v9/projects/$pid?teamId=$team" \
+              -d '{"ssoProtection":{"deploymentType":"all_except_custom_domains"}}' >/dev/null \
+              && echo "Förhandslänkar på $DOMAIN: samma skydd som huvudlänken" \
+              || echo "::warning::Kunde inte ändra Vercels skydd för förhandslänkar (kräver de fortfarande Vercel-inloggning?)"
+          fi
 
       # Lösenordsskydd: med hemligheten SITE_PASSWORD läggs gate/losenord.js in i det som publiceras
       # (proxy i Next.js, Routing Middleware för andra ramverk). Repot behöver inga egna filer.
@@ -227,11 +237,12 @@ jobs:
           echo "url=$link" >> "$GITHUB_OUTPUT"
           echo "### ${{ env.PROD == 'true' && 'Live' || 'Förhandsvisning' }}: $link" >> "$GITHUB_STEP_SUMMARY"
 
-      # Med lösenord ska produktionsadressen svara med inloggningssidan. Annars blir körningen röd,
-      # så att en oskyddad sida aldrig ser grön ut. (Förhandslänkar ligger bakom Vercels inloggning.)
+      # Med lösenord ska adressen svara med inloggningssidan. Annars blir körningen röd, så att en
+      # oskyddad sida aldrig ser grön ut. Förhandslänkar kontrolleras när de ligger på egen domän
+      # (utan egen domän ligger de bakom Vercels inloggning).
       - name: Kontrollera lösenordsskyddet
         id: gatecheck
-        if: env.HAS_PASSWORD == 'true' && env.PROD == 'true' && steps.link.outcome == 'success'
+        if: env.HAS_PASSWORD == 'true' && (env.PROD == 'true' || env.DOMAIN != '') && steps.link.outcome == 'success'
         env:
           URL: ${{ steps.link.outputs.url }}
         run: |
