@@ -22,6 +22,7 @@
 #   eget, kortare namn som kunden ser (gh variable set SITE_NAME -b helsingborg). Vercel-projektet
 #   heter alltid som repot.
 # - Resultatet postas som commit-statusen "Vercel" med länken (npm run ship läser den).
+#   Saknas VERCEL_TOKEN postas ingen status, så att npm run ship kan publicera från datorn i stället.
 #
 # Variabler (Settings → Secrets and variables → Actions → Variables), organisation eller repo:
 #   VERCEL_SCOPE   Vercel-teamets id eller slug (tomt = tokenens personliga konto)
@@ -65,17 +66,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Status pending
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context=Vercel \
-            -f description="Publicerar" -f target_url="$RUN_URL" >/dev/null
-
       - name: Token
+        id: token
         run: |
           if [ -z "$VERCEL_TOKEN" ]; then
             echo "::error::VERCEL_TOKEN saknas. Lägg in den som hemlighet i organisationen antrop-ab (eller i repot) och glöm inte 'secrets: inherit' i anropet."
             exit 1
           fi
+
+      - name: Status pending
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context=Vercel \
+            -f description="Publicerar" -f target_url="$RUN_URL" >/dev/null
 
       - name: Projekt
         run: |
@@ -113,6 +115,7 @@ jobs:
           [ "$PROD" = "true" ] && flags+=(--prod)
           # Grenens del av adressen, max 63 tecken totalt, lång gren förkortas med en hash.
           b=$(printf '%s' "$BRANCH" | tr 'A-Z' 'a-z' | sed -E 's/^(preview|variant)-//; s/[^a-z0-9]+/-/g; s/^-+|-+$//g')
+          [ -n "$b" ] || b=$(printf '%s' "$BRANCH" | sha256sum | cut -c1-6)
           [ ${#b} -gt 16 ] && { b="${b:0:9}"; b="${b%-}-$(printf '%s' "$BRANCH" | sha256sum | cut -c1-6)"; }
           if [ -n "$DOMAIN" ]; then
             if [ "$PROD" = "true" ]; then
@@ -132,7 +135,10 @@ jobs:
             flags+=(--env "VERCEL_BRANCH_URL=$alias" --build-env "VERCEL_BRANCH_URL=$alias")
           fi
           echo "alias=$alias" >> "$GITHUB_OUTPUT"
-          url=$($VERCEL deploy "${flags[@]}")
+          out=$($VERCEL deploy "${flags[@]}")
+          # Plocka ut adressen, oavsett om CLI:n svarar med text eller JSON.
+          url=$(printf '%s' "$out" | grep -oE 'https://[a-z0-9.-]+\.vercel\.app' | tail -1)
+          [ -n "$url" ] || { echo "$out"; echo "::error::Hittade ingen adress i svaret från vercel deploy."; exit 1; }
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Adress
@@ -146,6 +152,7 @@ jobs:
             # Via API: CLI:ns alias set godtar inte underadresser till en domän som inte är tillagd i teamet.
             team=$(jq -r '.orgId' .vercel/project.json); host="${URL#https://}"
             id=$(curl -sf -H "Authorization: Bearer $VERCEL_TOKEN" "https://api.vercel.com/v13/deployments/$host?teamId=$team" | jq -r '.id')
+            [ -n "$id" ] && [ "$id" != null ] && [ -n "$team" ] && [ "$team" != null ] || { echo "::error::Hittade inte publiceringen $URL hos Vercel."; exit 1; }
             api() { curl -s -w '\n%{http_code}' -H "Authorization: Bearer $VERCEL_TOKEN" -H "Content-Type: application/json" "$@"; }
             setalias() { res=$(api -X POST "https://api.vercel.com/v2/deployments/$id/aliases?teamId=$team" -d "{\"alias\":\"$ALIAS\"}"); code=$(printf '%s' "$res" | tail -1); echo "$res" | head -n -1; }
             # Adressen får inte redan tillhöra ett annat projekt (två repon med samma namn eller SITE_NAME).
@@ -177,7 +184,7 @@ jobs:
           echo "### ${{ env.PROD == 'true' && 'Live' || 'Förhandsvisning' }}: $link" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Status
-        if: always()
+        if: always() && steps.token.outcome == 'success'
         env:
           OK: ${{ steps.deploy.outcome == 'success' && steps.link.outcome == 'success' }}
           URL: ${{ steps.link.outputs.url }}
