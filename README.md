@@ -41,6 +41,7 @@ Länken syns som statusen "Vercel" på commiten (och `npm run ship` skriver ut d
 - `main` blir `<namn>.antrop.app` och en gren `preview-x` blir `<namn>-preview-x.antrop.app`. Förhandslänkar följer samma regler som huvudlänken: öppna, eller bakom samma lösenord. Bara Vercels egna `*.vercel.app`-adresser kräver Vercel-inloggning.
 - `<namn>` är repots namn utan `-prototyp` på slutet. Ett kortare namn som kunden ser sätts med repovariabeln `SITE_NAME`: `gh variable set SITE_NAME -b helsingborg -R antrop-ab/<repo>`, och syns vid nästa publicering.
 - Hela adressen får vara högst 64 tecken, och ett namn som redan används av ett annat repo stoppas.
+- Huvudadressen läggs in som Vercel-projektets domän, så att den är öppen för kunden (Vercels inloggning gäller bara förhandslänkar). Byter du `SITE_NAME` ligger den gamla adressen kvar och visar samma sida, tills någon tar bort den i Vercel. Publiceringen blir röd om huvudadressen ändå skickar besökare till Vercels inloggning.
 
 ## Miljövariabler (databas, nycklar)
 
