@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url"
 
 const dir = process.argv[2] || "."
 const fail = (msg) => {
-  console.log(`::error::${msg}`)
+  console.error(`::error::${msg}`)
   process.exit(1)
 }
 const normalize = (s) => String(s || "").normalize("NFKC").trim().toLowerCase().replace(/[\s\-_.]+/g, "-")
@@ -22,7 +22,7 @@ const hash = pbkdf2Sync(pw, salt, iterations, 32, "sha256").toString("hex")
 const raw = String(process.env.TITLE || "Prototyp").trim()
 const name = /[A-ZÅÄÖ ]/.test(raw) ? raw : raw.replace(/-/g, " ").replace(/^./, (c) => c.toLocaleUpperCase("sv"))
 const config = JSON.stringify({ salt, iterations, hash, name })
-const gate = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "losenord.js"), "utf8").replace("__CONFIG__", config)
+const gate = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "losenord.js"), "utf8").replace("__CONFIG__", () => config)
 
 const has = (base) => ["js", "mjs", "ts", "mts"].some((ext) => existsSync(join(dir, `${base}.${ext}`)))
 let pkg = {}

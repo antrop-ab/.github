@@ -53,7 +53,8 @@ function safeNext(value) {
   if (!v.startsWith("/") || v.startsWith("//") || v.startsWith("/\\")) return "/"
   try {
     const u = new URL(v, "https://x.invalid")
-    return u.origin === "https://x.invalid" ? u.pathname + u.search + u.hash : "/"
+    if (u.origin !== "https://x.invalid" || u.pathname.startsWith("//") || u.pathname.includes("\\")) return "/"
+    return u.pathname + u.search + u.hash
   } catch {
     return "/"
   }
@@ -117,13 +118,15 @@ export default async function antropLosenord(request) {
     const next = safeNext(form.get("next"))
     const pw = normalize(form.get("password"))
     if (pw && same(await pbkdf2(pw), CFG.hash)) {
+      // Absolut adress på samma värd (Next.js kräver det), aldrig en annan webbplats.
+      let loc = new URL(next, url.origin)
+      if (loc.origin !== url.origin) loc = new URL("/", url.origin)
       const token = await accessToken()
       const secure = url.protocol === "https:" ? "; Secure" : ""
       return new Response(null, {
         status: 303,
         headers: {
-          // Absolut adress på samma värd (Next.js kräver det), aldrig en annan webbplats.
-          location: new URL(next, url.origin).href,
+          location: loc.href,
           "cache-control": "no-store",
           "set-cookie": `${COOKIE}=${token}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax${secure}`,
         },
