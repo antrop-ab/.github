@@ -113,9 +113,10 @@ jobs:
               # "-preview-" är förbehållet förhandslänkar, så ingen gren kan ta ett annat repos adress.
               case "$NAME" in *-preview-*) echo "::error::Namnet $NAME innehåller -preview-, som är förbehållet förhandslänkar. Byt namn med repovariabeln SITE_NAME."; exit 1;; esac
               alias="$NAME.$DOMAIN"
+              [ ${#alias} -le 64 ] || { echo "::error::Adressen $alias är längre än 64 tecken och kan inte få certifikat. Sätt ett kortare namn med repovariabeln SITE_NAME."; exit 1; }
             else
-              # Varje del av en adress får vara högst 63 tecken: korta repots namn vid behov.
-              keep=$((63 - 9 - ${#b})); n="${NAME:0:$keep}"; n="${n%-}"
+              # Hela adressen får vara högst 64 tecken (gränsen för certifikat): korta repots namn vid behov.
+              keep=$((64 - 1 - ${#DOMAIN} - 9 - ${#b})); n="${NAME:0:$keep}"; n="${n%-}"
               alias="$n-preview-$b.$DOMAIN"
             fi
           elif [ "$PROD" != "true" ]; then
