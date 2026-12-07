@@ -14,9 +14,10 @@
 #   stoppar bygget när hen inte har en plats på kontot. Nu ser Vercel bara tokenen, så det
 #   spelar ingen roll vem som pushar.
 # - main blir produktion. preview-* och variant-* blir förhandsvisningar med fast länk.
-# - Med organisationsvariabeln VERCEL_DOMAIN (t.ex. antrop.app, med Vercels namnservrar)
-#   får main adressen <repo>.antrop.app och en gren <repo>--<gren>.antrop.app (dubbelt bindestreck,
-#   som aldrig finns i ett namn, så en gren kan inte ta över ett annat repos adress).
+# - Med organisationsvariabeln VERCEL_DOMAIN (t.ex. antrop.app)
+#   får main adressen <repo>.antrop.app och en gren <repo>-preview-<gren>.antrop.app. Ett repo
+#   vars namn innehåller "-preview-" publiceras inte till produktion, så en gren kan inte ta
+#   över ett annat repos adress. (Vercel godtar inte dubbelt bindestreck i adresser.)
 #   Repovariabeln SITE_NAME byter <repo> mot ett eget namn.
 # - Resultatet postas som commit-statusen "Vercel" med länken (npm run ship läser den).
 #
@@ -108,7 +109,15 @@ jobs:
           b=$(printf '%s' "$BRANCH" | tr 'A-Z' 'a-z' | sed -E 's/^(preview|variant)-//; s/[^a-z0-9]+/-/g; s/^-+|-+$//g')
           [ ${#b} -gt 16 ] && { b="${b:0:9}"; b="${b%-}-$(printf '%s' "$BRANCH" | sha256sum | cut -c1-6)"; }
           if [ -n "$DOMAIN" ]; then
-            if [ "$PROD" = "true" ]; then alias="$NAME.$DOMAIN"; else alias="$NAME--$b.$DOMAIN"; fi
+            if [ "$PROD" = "true" ]; then
+              # "-preview-" är förbehållet förhandslänkar, så ingen gren kan ta ett annat repos adress.
+              case "$NAME" in *-preview-*) echo "::error::Namnet $NAME innehåller -preview-, som är förbehållet förhandslänkar. Byt namn med repovariabeln SITE_NAME."; exit 1;; esac
+              alias="$NAME.$DOMAIN"
+            else
+              # Varje del av en adress får vara högst 63 tecken: korta repots namn vid behov.
+              keep=$((63 - 9 - ${#b})); n="${NAME:0:$keep}"; n="${n%-}"
+              alias="$n-preview-$b.$DOMAIN"
+            fi
           elif [ "$PROD" != "true" ]; then
             alias="$NAME-git-$b-$TEAM_SLUG.vercel.app"
           fi

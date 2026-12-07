@@ -34,7 +34,7 @@ Länken syns som statusen "Vercel" på commiten (och `npm run ship` skriver ut d
 
 - Hemlighet `VERCEL_TOKEN`: en token skapad som Roine på Vercel (Account Settings → Tokens).
 - Variabel `VERCEL_SCOPE`: Roines Vercel-team (id eller slug).
-- Variabel `VERCEL_DOMAIN`: `antrop.app`, när domänen ligger på Vercels namnservrar.
+- Variabel `VERCEL_DOMAIN`: `antrop.app`. Adresserna blir `<repo>.antrop.app` och `<repo>-preview-<gren>.antrop.app`.
 
 ### Eget Vercel i stället
 
