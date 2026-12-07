@@ -143,10 +143,14 @@ jobs:
             setalias() { res=$(api -X POST "https://api.vercel.com/v2/deployments/$id/aliases?teamId=$team" -d "{\"alias\":\"$ALIAS\"}"); code=$(printf '%s' "$res" | tail -1); echo "$res" | head -n -1; }
             setalias
             if [ "$code" != "200" ] && [ -n "$DOMAIN" ]; then
-              # Ny adress: se till att domänen finns i teamet och be om ett certifikat för just den
-              # adressen (DNS:en har en *-post mot Vercel, så Vercel kan bevisa adressen över http).
+              # Första gången: lägg till domänen i teamet och ett wildcard-certifikat för *.domänen
+              # (kräver att _acme-challenge.<domän> pekar på Vercels namnservrar). Går inte det:
+              # ett certifikat för just den här adressen, om den är högst 64 tecken.
               api -X POST "https://api.vercel.com/v5/domains?teamId=$team" -d "{\"name\":\"$DOMAIN\"}" >/dev/null
-              api -X POST "https://api.vercel.com/v8/certs?teamId=$team" -d "{\"cns\":[\"$ALIAS\"]}" | head -n -1; echo
+              cert=$(api -X POST "https://api.vercel.com/v8/certs?teamId=$team" -d "{\"cns\":[\"*.$DOMAIN\"]}"); echo "$cert" | head -n -1; echo
+              if [ "$(printf '%s' "$cert" | tail -1)" != "200" ] && [ ${#ALIAS} -le 64 ]; then
+                api -X POST "https://api.vercel.com/v8/certs?teamId=$team" -d "{\"cns\":[\"$ALIAS\"]}" | head -n -1; echo
+              fi
               setalias
             fi
             [ "$code" = "200" ] || { echo "::error::Kunde inte sätta adressen $ALIAS (HTTP $code)"; exit 1; }
