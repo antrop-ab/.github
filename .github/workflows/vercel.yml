@@ -28,7 +28,7 @@
 #   VERCEL_SCOPE   Vercel-teamets id eller slug (tomt eller - = tokenens personliga konto)
 #   VERCEL_DOMAIN  egen domän för adresserna (valfri, - = Vercels egna adresser)
 #   SITE_NAME      namnet i adressen, i stället för repots (valfri, per repo)
-#   SITE_TITLE     rubriken på inloggningssidan (valfri, annars namnet i adressen)
+#   SITE_TITLE     rubriken på inloggningssidan (valfri, annars prototypens namn eller namnet i adressen)
 # Hemligheter: VERCEL_TOKEN (organisationen), SITE_PASSWORD (valfri, per repo: lösenordsskydd,
 #   minst 12 tecken, gärna fyra ord). Ta bort hemligheten för att ta bort skyddet.
 #   ENV_<NAMN> blir miljövariabeln <NAMN> på Vercel (PREVIEW_ENV_<NAMN> går före på förhandslänkar),
@@ -133,7 +133,9 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: antrop-ab/.github
-          ref: main
+          # Samma version som det här workflowet, så att en testgren av workflowet också
+          # testar sitt eget lösenordsskydd.
+          ref: ${{ job.workflow_sha || 'main' }}
           path: .antrop-gate
           sparse-checkout: gate
 
@@ -143,7 +145,7 @@ jobs:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           SALT: ${{ github.repository_id }}
         run: |
-          f=$(TITLE="${SITE_TITLE:-$NAME}" node .antrop-gate/gate/install.mjs .)
+          f=$(TITLE="$SITE_TITLE" ADDRESS="$NAME" node .antrop-gate/gate/install.mjs .)
           rm -rf .antrop-gate
           echo "Lösenordsskyddet ligger i $f" | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -188,6 +190,9 @@ jobs:
           fi
           if [ -n "$alias" ]; then
             flags+=(--env "VERCEL_BRANCH_URL=$alias" --build-env "VERCEL_BRANCH_URL=$alias")
+            # Den publicerade adressen, för delningsbild, ikoner och canonical (metadataBase i
+            # prototypmallens lib/site.ts). Utan den pekar og:image på en adress robotarna inte når.
+            flags+=(--env "SITE_URL=https://$alias" --build-env "SITE_URL=https://$alias")
           fi
           echo "alias=$alias" >> "$GITHUB_OUTPUT"
           out=$($VERCEL deploy "${flags[@]}")
@@ -282,6 +287,26 @@ jobs:
           done
           echo "::error::$URL svarar $code utan inloggningssidan, fast repot har SITE_PASSWORD. Sidan kan vara oskyddad: kolla loggen ovan."
           exit 1
+
+      # Det som syns när länken delas: og:image ska finnas, peka på den publicerade adressen
+      # (inte localhost) och gå att hämta utan lösenord. Bara en varning: alla repon har inte
+      # delningsbild än. Läser sidan som Slack gör, så att lösenordsskyddet visar sina taggar.
+      - name: Kontrollera delningen
+        if: steps.link.outcome == 'success' && (env.PROD == 'true' || env.DOMAIN != '')
+        continue-on-error: true
+        env:
+          URL: ${{ steps.link.outputs.url }}
+        run: |
+          html=$(curl -sL -A "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)" "$URL/" || true)
+          img=$(printf '%s' "$html" | grep -oiE '<meta[^>]+property="og:image"[^>]*>' | head -1 | grep -oE 'content="[^"]+"' | cut -d'"' -f2 | sed 's/&amp;/\&/g')
+          if [ -z "$img" ]; then echo "::warning::$URL har ingen delningsbild (og:image). Länken ser tom ut i LinkedIn, Slack och WhatsApp."; exit 0; fi
+          case "$img" in *localhost*|*127.0.0.1*) echo "::warning::Delningsbilden pekar på $img, som ingen annan når. Sätt metadataBase från SITE_URL."; exit 0;; esac
+          read -r code type size < <(curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}\n' -A "facebookexternalhit/1.1" "$img")
+          case "$code $type" in
+            "200 image/"*) echo "Delningsbilden fungerar: $img ($type, $((size / 1024)) kB)"
+              if [ "$size" -gt 307200 ]; then echo "::warning::Delningsbilden är $((size / 1024)) kB. WhatsApp visar ofta ingen bild över 300 kB."; fi ;;
+            *) echo "::warning::Delningsbilden $img svarar $code $type. Ligger den bakom lösenordet?" ;;
+          esac
 
       - name: Status
         if: always() && steps.token.outcome == 'success'
