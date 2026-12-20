@@ -28,7 +28,7 @@
 #   VERCEL_SCOPE   Vercel-teamets id eller slug (tomt eller - = tokenens personliga konto)
 #   VERCEL_DOMAIN  egen domän för adresserna (valfri, - = Vercels egna adresser)
 #   SITE_NAME      namnet i adressen, i stället för repots (valfri, per repo)
-#   SITE_TITLE     rubriken på inloggningssidan (valfri, annars namnet i adressen)
+#   SITE_TITLE     rubriken på inloggningssidan (valfri, annars prototypens namn eller namnet i adressen)
 # Hemligheter: VERCEL_TOKEN (organisationen), SITE_PASSWORD (valfri, per repo: lösenordsskydd,
 #   minst 12 tecken, gärna fyra ord). Ta bort hemligheten för att ta bort skyddet.
 #   ENV_<NAMN> blir miljövariabeln <NAMN> på Vercel (PREVIEW_ENV_<NAMN> går före på förhandslänkar),
@@ -145,7 +145,7 @@ jobs:
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
           SALT: ${{ github.repository_id }}
         run: |
-          f=$(TITLE="${SITE_TITLE:-$NAME}" node .antrop-gate/gate/install.mjs .)
+          f=$(TITLE="$SITE_TITLE" ADDRESS="$NAME" node .antrop-gate/gate/install.mjs .)
           rm -rf .antrop-gate
           echo "Lösenordsskyddet ligger i $f" | tee -a "$GITHUB_STEP_SUMMARY"
 

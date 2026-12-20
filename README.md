@@ -85,13 +85,13 @@ Så fungerar det (`gate/`):
 - Filen innehåller bara en PBKDF2-hash av lösenordet, aldrig lösenordet. Kakan är HttpOnly och
   Secure och slutar gälla när lösenordet byts. Varje fel gissning tar en sekund.
 - Stora och små bokstäver, mellanslag och bindestreck spelar ingen roll när man skriver in det.
-- Rubriken på inloggningssidan är adressnamnet, eller repovariabeln `SITE_TITLE`.
+- Rubriken på inloggningssidan är repovariabeln `SITE_TITLE`, annars prototypens namn (samma som i förhandsvisningen), annars adressnamnet.
 - **Delning bakom lösenordet.** Delningsbilden (`/opengraph-image`, `/og.png`), ikonerna och
   manifestet släpps igenom utan lösenord, och inloggningssidan har prototypens titel, beskrivning
   och delningsbild som og-taggar. Delningsrobotar (Slack, LinkedIn, Teams, iMessage, WhatsApp med
   flera) får sidan med status 200, människor får 401 som förut. Taggarna läses vid publiceringen ur
   `app/brand.ts` och `app/opengraph-image.*` (prototypmallen) eller ur og-taggarna i `index.html`
-  (Vite). Inget av prototypens innehåll syns, men en sida med egen delningsbild visar sin rubrik.
+  (Vite). Inget av prototypens innehåll syns, men en sida med egen delningsbild (till exempel `app/boka/opengraph-image.tsx`) får sin egen bild med sidans rubrik.
 - Samma lösenord skyddar förhandslänkarna och Vercels egna `*.vercel.app`-adresser, eftersom det ligger i själva bygget.
 
 ## Städa efter en gren

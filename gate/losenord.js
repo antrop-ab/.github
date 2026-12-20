@@ -98,15 +98,17 @@ const HEADERS = {
   "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 }
 
-function shareTags(origin) {
+function shareTags(origin, path) {
   const s = CFG.share || {}
   const title = s.title || CFG.name
+  // En sida med egen delningsbild (se install.mjs) visar den bilden, med sidans rubrik i.
+  const own = path !== "/" && (s.pages || []).includes(path.replace(/\/$/, ""))
   const tags = [
     `<meta property="og:type" content="website">`,
     `<meta property="og:title" content="${esc(title)}">`,
     `<meta property="og:site_name" content="${esc(s.siteName || title)}">`,
     `<meta property="og:locale" content="${esc(s.locale || "sv_SE")}">`,
-    `<meta property="og:url" content="${esc(origin)}/">`,
+    `<meta property="og:url" content="${esc(origin + path)}">`,
     `<meta name="twitter:card" content="${s.image ? "summary_large_image" : "summary"}">`,
     `<meta name="twitter:title" content="${esc(title)}">`,
   ]
@@ -116,9 +118,9 @@ function shareTags(origin) {
     tags.push(`<meta name="twitter:description" content="${esc(s.description)}">`)
   }
   if (s.image) {
-    const image = esc(new URL(s.image, origin).href)
+    const image = esc(new URL(own ? `${path.replace(/\/$/, "")}/opengraph-image` : s.image, origin).href)
     tags.push(`<meta property="og:image" content="${image}">`, `<meta name="twitter:image" content="${image}">`)
-    if (s.imageAlt) tags.push(`<meta property="og:image:alt" content="${esc(s.imageAlt)}">`)
+    if (s.imageAlt && !own) tags.push(`<meta property="og:image:alt" content="${esc(s.imageAlt)}">`)
     if (s.width && s.height) tags.push(`<meta property="og:image:width" content="${s.width}">`, `<meta property="og:image:height" content="${s.height}">`)
   }
   if (s.icon) tags.push(`<link rel="icon" href="${esc(s.icon)}">`)
@@ -126,11 +128,11 @@ function shareTags(origin) {
   return tags.join("\n")
 }
 
-function page(next, failed, origin, bot) {
+function page(next, failed, origin, bot, path = "/") {
   const html = `<!doctype html>
 <html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${esc((CFG.share && CFG.share.title) || CFG.name)}</title>
-${shareTags(origin)}
+${shareTags(origin, path)}
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#141414;--muted:#5c5c5c;--line:#d4d4d4;--btn:#141414;--btnfg:#fff;--err:#b42318}
 @media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#f2f2f2;--muted:#a3a3a3;--line:#3d3d3d;--btn:#f2f2f2;--btnfg:#121212;--err:#ff8a7a}}
@@ -194,5 +196,5 @@ export default async function antropLosenord(request) {
   }
   if (same(cookie(request, COOKIE), await accessToken())) return
   const bot = PREVIEW_BOTS.test(request.headers.get("user-agent") || "")
-  return page(url.pathname + url.search, false, url.origin, bot)
+  return page(url.pathname + url.search, false, url.origin, bot, url.pathname)
 }
