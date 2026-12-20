@@ -135,7 +135,7 @@ jobs:
           repository: antrop-ab/.github
           # Samma version som det här workflowet, så att en testgren av workflowet också
           # testar sitt eget lösenordsskydd.
-          ref: ${{ github.job_workflow_sha || 'main' }}
+          ref: ${{ job.workflow_sha || 'main' }}
           path: .antrop-gate
           sparse-checkout: gate
 
