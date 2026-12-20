@@ -30,6 +30,11 @@ Git-koppling inte bygger samma commit en gång till.
 
 Länken syns som statusen "Vercel" på commiten (och `npm run ship` skriver ut den).
 
+Bygget får miljövariabeln `SITE_URL` med den publicerade adressen (huvudlänken eller
+förhandslänken), så att delningsbild och ikoner kan få hela adresser (`metadataBase`). Efter
+publiceringen kontrollerar workflowet att `og:image` finns, inte pekar på localhost och svarar
+med en bild under 300 kB. Det blir en varning, inte ett fel.
+
 ### En gång för organisationen (org-ägare)
 
 - Hemlighet `VERCEL_TOKEN`: en token skapad som Roine på Vercel (Account Settings → Tokens).
@@ -75,12 +80,18 @@ Så fungerar det (`gate/`):
 
 - Workflowet lägger in `gate/losenord.js` som `proxy.js` (Next.js 16), `middleware.js` (äldre
   Next.js) eller Vercels Routing Middleware (andra ramverk). Hela sajten bakom, också bilder, filer
-  och API:er. Har repot redan en egen proxy eller middleware stoppas publiceringen hellre än att gå
+  och API:er, utom det som behövs när länken delas (se nästa punkt). Har repot redan en egen proxy eller middleware stoppas publiceringen hellre än att gå
   ut utan skydd: ta då bort hemligheten, eller bygg in inloggningen i den egna filen.
 - Filen innehåller bara en PBKDF2-hash av lösenordet, aldrig lösenordet. Kakan är HttpOnly och
   Secure och slutar gälla när lösenordet byts. Varje fel gissning tar en sekund.
 - Stora och små bokstäver, mellanslag och bindestreck spelar ingen roll när man skriver in det.
 - Rubriken på inloggningssidan är adressnamnet, eller repovariabeln `SITE_TITLE`.
+- **Delning bakom lösenordet.** Delningsbilden (`/opengraph-image`, `/og.png`), ikonerna och
+  manifestet släpps igenom utan lösenord, och inloggningssidan har prototypens titel, beskrivning
+  och delningsbild som og-taggar. Delningsrobotar (Slack, LinkedIn, Teams, iMessage, WhatsApp med
+  flera) får sidan med status 200, människor får 401 som förut. Taggarna läses vid publiceringen ur
+  `app/brand.ts` och `app/opengraph-image.*` (prototypmallen) eller ur og-taggarna i `index.html`
+  (Vite). Inget av prototypens innehåll syns, men en sida med egen delningsbild visar sin rubrik.
 - Samma lösenord skyddar förhandslänkarna och Vercels egna `*.vercel.app`-adresser, eftersom det ligger i själva bygget.
 
 ## Städa efter en gren

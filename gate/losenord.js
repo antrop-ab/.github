@@ -7,6 +7,31 @@
 const CFG = __CONFIG__
 const COOKIE = "antrop_tillgang"
 const LOGIN = "/_antrop/logga-in"
+
+// Det som syns när länken delas (LinkedIn, Slack, Teams, iMessage, WhatsApp med flera) ska
+// fungera också bakom lösenordet: delningsbilden, ikonerna och manifestet släpps igenom.
+// De visar bara namn, beskrivning och kundens färger, aldrig prototypens sidor. En sida som
+// har en egen delningsbild (till exempel /boka/opengraph-image) visar sin rubrik utan lösenord.
+const PUBLIC_FILES = new Set([
+  "/favicon.ico",
+  "/icon.svg",
+  "/apple-icon.png",
+  "/apple-touch-icon.png",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/icon-maskable-512.png",
+  "/manifest.webmanifest",
+  "/site.webmanifest",
+  "/robots.txt",
+  "/og.png",
+])
+// Next.js metadatafiler: /opengraph-image, /twitter-image, /boka/opengraph-image, /opengraph-image/2,
+// /opengraph-image.png. Bara själva bildfilen, aldrig en sida eller något under /api/.
+const SHARE_IMAGE = /^(?!\/api\/)(\/[\w-]+)*\/(opengraph|twitter)-image(\.(png|jpe?g|gif))?(\/[\w-]+)?$/i
+// Delningsrobotar får inloggningssidan med status 200, så att de läser titeln och bilden
+// (flera visar ingen förhandsvisning av ett 401-svar). Människor får 401 som förut.
+// iMessage och FaceTime använder facebookexternalhit/Twitterbot, Teams SkypeUriPreview.
+const PREVIEW_BOTS = /facebookexternalhit|facebot|linkedinbot|slackbot|slack-imgproxy|twitterbot|whatsapp|telegrambot|discordbot|skypeuripreview|microsoftpreview|teams|pinterest|redditbot|embedly|iframely|mastodon|bluesky|cardyb|vkshare|viber|snapchat|google-pagerenderer|opengraph/i
 const enc = new TextEncoder()
 
 function normalize(s) {
@@ -73,10 +98,39 @@ const HEADERS = {
   "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 }
 
-function page(next, failed) {
+function shareTags(origin) {
+  const s = CFG.share || {}
+  const title = s.title || CFG.name
+  const tags = [
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:title" content="${esc(title)}">`,
+    `<meta property="og:site_name" content="${esc(s.siteName || title)}">`,
+    `<meta property="og:locale" content="${esc(s.locale || "sv_SE")}">`,
+    `<meta property="og:url" content="${esc(origin)}/">`,
+    `<meta name="twitter:card" content="${s.image ? "summary_large_image" : "summary"}">`,
+    `<meta name="twitter:title" content="${esc(title)}">`,
+  ]
+  if (s.description) {
+    tags.push(`<meta name="description" content="${esc(s.description)}">`)
+    tags.push(`<meta property="og:description" content="${esc(s.description)}">`)
+    tags.push(`<meta name="twitter:description" content="${esc(s.description)}">`)
+  }
+  if (s.image) {
+    const image = esc(new URL(s.image, origin).href)
+    tags.push(`<meta property="og:image" content="${image}">`, `<meta name="twitter:image" content="${image}">`)
+    if (s.imageAlt) tags.push(`<meta property="og:image:alt" content="${esc(s.imageAlt)}">`)
+    if (s.width && s.height) tags.push(`<meta property="og:image:width" content="${s.width}">`, `<meta property="og:image:height" content="${s.height}">`)
+  }
+  if (s.icon) tags.push(`<link rel="icon" href="${esc(s.icon)}">`)
+  if (s.appleIcon) tags.push(`<link rel="apple-touch-icon" href="${esc(s.appleIcon)}">`)
+  return tags.join("\n")
+}
+
+function page(next, failed, origin, bot) {
   const html = `<!doctype html>
 <html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow"><title>${esc(CFG.name)}</title>
+<meta name="robots" content="noindex, nofollow"><title>${esc((CFG.share && CFG.share.title) || CFG.name)}</title>
+${shareTags(origin)}
 <style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#141414;--muted:#5c5c5c;--line:#d4d4d4;--btn:#141414;--btnfg:#fff;--err:#b42318}
 @media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#f2f2f2;--muted:#a3a3a3;--line:#3d3d3d;--btn:#f2f2f2;--btnfg:#121212;--err:#ff8a7a}}
@@ -98,7 +152,7 @@ ${failed ? '<p class="err" id="err" role="alert">Fel lösenord. Kontrollera stav
 </form>
 <small>Stora och små bokstäver spelar ingen roll, och mellanslag fungerar lika bra som bindestreck.</small>
 </main></body></html>`
-  return new Response(html, { status: 401, headers: HEADERS })
+  return new Response(html, { status: bot ? 200 : 401, headers: HEADERS })
 }
 
 let tokenPromise
@@ -108,12 +162,14 @@ export default async function antropLosenord(request) {
   const url = new URL(request.url)
   // Certifikat för adressen måste kunna hämtas utan lösenord.
   if (url.pathname.startsWith("/.well-known/acme-challenge/")) return
+  // Delningsbild, ikoner och manifest: se PUBLIC_FILES ovan.
+  if ((request.method === "GET" || request.method === "HEAD") && (PUBLIC_FILES.has(url.pathname) || SHARE_IMAGE.test(url.pathname))) return
   if (url.pathname === LOGIN && request.method === "POST") {
     let form
     try {
       form = await request.formData()
     } catch {
-      return page("/", true)
+      return page("/", true, url.origin, false)
     }
     const next = safeNext(form.get("next"))
     const pw = normalize(form.get("password"))
@@ -134,8 +190,9 @@ export default async function antropLosenord(request) {
     }
     // Saktar ner den som gissar.
     await new Promise((r) => setTimeout(r, 1000))
-    return page(next, true)
+    return page(next, true, url.origin, false)
   }
   if (same(cookie(request, COOKIE), await accessToken())) return
-  return page(url.pathname + url.search, false)
+  const bot = PREVIEW_BOTS.test(request.headers.get("user-agent") || "")
+  return page(url.pathname + url.search, false, url.origin, bot)
 }
